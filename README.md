@@ -1,6 +1,6 @@
-# ATS Jobs Search API — 10,000+ Greenhouse, Ashby & Lever Career Sites
+# ATS Jobs Search API — 8,500+ Greenhouse, Ashby & Lever Career Sites
 
-Search **300,000+ live open jobs** directly from **10,000+ verified company career sites** on **Greenhouse**, **Ashby**, and **Lever** in milliseconds — refreshed daily from official public ATS JSON APIs, with **no login, no cookies, and no LinkedIn scraping blocks**.
+Search **260,000+ live open jobs** directly from **8,500+ active verified company career sites** (catalog of 10,700+ boards) on **Greenhouse**, **Ashby**, and **Lever** in milliseconds — refreshed daily from official public ATS JSON APIs, with **no login, no cookies, and no LinkedIn scraping blocks**.
 
 Built for **job boards, recruiting agencies, AI job-search agents (MCP), Clay / n8n / Make workflows, and sales hiring-signal automation**.
 

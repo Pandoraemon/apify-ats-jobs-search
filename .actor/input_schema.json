@@ -120,8 +120,15 @@
     "onlyNewSinceLastRun": {
       "title": "Incremental mode: only new jobs since last run",
       "type": "boolean",
-      "description": "Ideal for daily schedules & n8n/Make workflows. Remembers previously emitted job IDs in a Key-Value Store in your Apify account and returns only brand-new postings on future runs.",
+      "description": "Attempts to persist seen job IDs in your Apify Key-Value Store (when account permissions allow). For guaranteed deduplication in n8n/Make or LIMITED_PERMISSIONS runs, pair postedWithin='24h' with excludeJobIds.",
       "default": false
+    },
+    "excludeJobIds": {
+      "title": "Exclude previously seen job IDs",
+      "type": "array",
+      "description": "Optional list of jobId values (e.g. 'gh:stripe:12345') to skip in incremental API, MCP, or n8n workflows.",
+      "editor": "stringList",
+      "default": []
     },
     "stateName": {
       "title": "Incremental state Key-Value Store name",

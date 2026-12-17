@@ -37,16 +37,28 @@ async function runPublicSearch() {
     const directBoards = Array.isArray(input.directBoards) ? input.directBoards.map(parseDirectBoard).filter(Boolean) : [];
     const invalidDirectCount = Array.isArray(input.directBoards) ? input.directBoards.length - directBoards.length : 0;
 
-    // Optional incremental seen-IDs deduplication stored in the caller's own KV store
+    // Optional incremental seen-IDs deduplication (supports explicit excludeJobIds + named KV store when permissions allow)
     let seenStore = null;
     let seenKey = null;
-    let seenSet = null;
+    let seenSet = Array.isArray(input.excludeJobIds) && input.excludeJobIds.length > 0
+      ? new Set(input.excludeJobIds.map((x) => String(x)))
+      : null;
+    let kvStateWarning = null;
     if (input.onlyNewSinceLastRun) {
-      const storeName = String(input.stateName || 'ats-jobs-seen-state').replace(/[^a-zA-Z0-9-]/g, '-').slice(0, 63) || 'ats-jobs-seen-state';
-      seenStore = await Actor.openKeyValueStore(storeName);
-      seenKey = queryStateKey(input);
-      const prevIds = (await seenStore.getValue(seenKey)) || [];
-      seenSet = new Set(Array.isArray(prevIds) ? prevIds : []);
+      try {
+        const storeName = String(input.stateName || 'ats-jobs-seen-state').replace(/[^a-zA-Z0-9-]/g, '-').slice(0, 63) || 'ats-jobs-seen-state';
+        seenStore = await Actor.openKeyValueStore(storeName);
+        seenKey = queryStateKey(input);
+        const prevIds = (await seenStore.getValue(seenKey)) || [];
+        if (!seenSet) seenSet = new Set();
+        if (Array.isArray(prevIds)) {
+          for (const id of prevIds) seenSet.add(id);
+        }
+      } catch (err) {
+        kvStateWarning = 'Named KV state unavailable under LIMITED_PERMISSIONS; use postedWithin="24h" or pass excludeJobIds for deduplication.';
+        log.warning(kvStateWarning, { detail: err?.message });
+        seenStore = null;
+      }
     }
 
     let mode = 'index';
@@ -151,6 +163,7 @@ async function runPublicSearch() {
       chargedCount,
       chargeLimitReached,
       onlyNewSinceLastRun: Boolean(input.onlyNewSinceLastRun),
+      kvStateWarning,
       invalidDirectBoardsSkipped: invalidDirectCount,
       durationMs: Date.now() - t0,
       peakRssMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
