@@ -1,0 +1,19 @@
+{
+  "name": "ats-jobs-search-api",
+  "version": "1.0.0",
+  "description": "Search 300,000+ live jobs across 10,000+ company career sites (Greenhouse, Ashby & Lever) with salary, remote, seniority & new-since-last-run filters.",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "index": "ACTOR_MODE=indexer node src/main.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "apify": "^3.2.6"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

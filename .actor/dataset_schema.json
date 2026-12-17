@@ -1,0 +1,68 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "jobId": { "type": "string" },
+      "ats": { "type": "string" },
+      "company": { "type": "string" },
+      "companySlug": { "type": "string" },
+      "title": { "type": "string" },
+      "location": { "type": ["string", "null"] },
+      "isRemote": { "type": "boolean" },
+      "workplaceType": { "type": ["string", "null"] },
+      "department": { "type": ["string", "null"] },
+      "seniority": { "type": ["string", "null"] },
+      "employmentType": { "type": ["string", "null"] },
+      "salaryMin": { "type": ["number", "null"] },
+      "salaryMax": { "type": ["number", "null"] },
+      "salaryCurrency": { "type": ["string", "null"] },
+      "salaryInterval": { "type": ["string", "null"] },
+      "salaryAnnualUsd": { "type": ["number", "null"] },
+      "postedAt": { "type": ["string", "null"] },
+      "updatedAt": { "type": ["string", "null"] },
+      "firstSeenAt": { "type": ["string", "null"] },
+      "applyUrl": { "type": ["string", "null"] },
+      "descriptionText": { "type": ["string", "null"] }
+    },
+    "required": ["jobId", "ats", "company", "companySlug", "title", "isRemote"]
+  },
+  "views": {
+    "overview": {
+      "title": "Matched ATS Jobs",
+      "transformation": {
+        "fields": [
+          "company",
+          "title",
+          "location",
+          "workplaceType",
+          "seniority",
+          "department",
+          "salaryMin",
+          "salaryMax",
+          "salaryCurrency",
+          "postedAt",
+          "ats",
+          "applyUrl"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "company": { "label": "Company", "format": "text" },
+          "title": { "label": "Job Title", "format": "text" },
+          "location": { "label": "Location", "format": "text" },
+          "workplaceType": { "label": "Workplace", "format": "text" },
+          "seniority": { "label": "Seniority", "format": "text" },
+          "department": { "label": "Department", "format": "text" },
+          "salaryMin": { "label": "Salary Min", "format": "number" },
+          "salaryMax": { "label": "Salary Max", "format": "number" },
+          "salaryCurrency": { "label": "Currency", "format": "text" },
+          "postedAt": { "label": "Posted", "format": "text" },
+          "ats": { "label": "ATS", "format": "text" },
+          "applyUrl": { "label": "Apply Link", "format": "link" }
+        }
+      }
+    }
+  }
+}

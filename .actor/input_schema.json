@@ -1,0 +1,147 @@
+{
+  "title": "ATS Jobs Search & Fresh Feed Input",
+  "description": "Search 300,000+ live employer jobs across 10,000+ Greenhouse, Ashby, and Lever career sites, or pull live jobs from specific company career boards.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "keywords": {
+      "title": "Job title or skill keywords (OR match)",
+      "type": "array",
+      "description": "List of job title or keyword queries (matched case-insensitively across title, department, and company). Multiple entries act as OR; multi-word entries require all words in that phrase. Leave empty to return all jobs matching your other filters.",
+      "editor": "stringList",
+      "prefill": ["software engineer", "ai engineer"],
+      "default": ["software engineer"]
+    },
+    "excludeKeywords": {
+      "title": "Exclude keywords",
+      "type": "array",
+      "description": "Skip jobs whose title contains any of these words (e.g. 'intern', 'director', 'sales').",
+      "editor": "stringList",
+      "default": []
+    },
+    "companies": {
+      "title": "Filter by company names or slugs",
+      "type": "array",
+      "description": "Optional list of employer names or ATS slugs to restrict search to (e.g. 'stripe', 'openai', 'anthropic', 'linear'). Leave empty to search all 10,000+ indexed companies.",
+      "editor": "stringList",
+      "default": []
+    },
+    "locations": {
+      "title": "Locations (OR substring match)",
+      "type": "array",
+      "description": "Match jobs whose location contains any of these strings (e.g. 'United States', 'San Francisco', 'New York', 'London', 'Europe', 'Remote').",
+      "editor": "stringList",
+      "default": []
+    },
+    "remoteOnly": {
+      "title": "Remote jobs only",
+      "type": "boolean",
+      "description": "When enabled, return only jobs flagged as remote by the ATS or location/title.",
+      "default": false
+    },
+    "workplaceTypes": {
+      "title": "Workplace types",
+      "type": "array",
+      "description": "Optional filter by workplace arrangement: remote, hybrid, onsite.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": ["remote", "hybrid", "onsite"]
+      },
+      "default": []
+    },
+    "seniorityLevels": {
+      "title": "Seniority levels",
+      "type": "array",
+      "description": "Optional filter by inferred seniority level.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": ["intern", "entry", "mid", "senior", "staff", "manager", "director", "executive"]
+      },
+      "default": []
+    },
+    "departments": {
+      "title": "Departments",
+      "type": "array",
+      "description": "Optional department keyword filters (e.g. 'engineering', 'product', 'data', 'design', 'sales', 'marketing').",
+      "editor": "stringList",
+      "default": []
+    },
+    "atsPlatforms": {
+      "title": "ATS platforms",
+      "type": "array",
+      "description": "Restrict results to specific ATS providers. Leave empty to search all three.",
+      "editor": "select",
+      "items": {
+        "type": "string",
+        "enum": ["greenhouse", "ashby", "lever"]
+      },
+      "default": []
+    },
+    "postedWithin": {
+      "title": "Posted within",
+      "type": "string",
+      "description": "Filter by recency. Choosing 24h or 7d loads lightweight recent shards for faster execution.",
+      "editor": "select",
+      "enum": ["24h", "7d", "30d", "all"],
+      "enumTitles": ["Last 24 hours", "Last 7 days", "Last 30 days", "All live open jobs"],
+      "default": "7d"
+    },
+    "minSalaryUsd": {
+      "title": "Minimum annual salary (USD)",
+      "type": "integer",
+      "description": "Only return jobs with a disclosed USD annual salary (min or max) at or above this amount (e.g. 150000). Automatically filters to jobs that publish salary data.",
+      "minimum": 0
+    },
+    "onlyWithSalary": {
+      "title": "Only jobs with disclosed salary",
+      "type": "boolean",
+      "description": "Return only jobs that publish explicit salary range data in their ATS posting.",
+      "default": false
+    },
+    "sortBy": {
+      "title": "Sort order",
+      "type": "string",
+      "description": "How to order matched jobs before applying maxResults.",
+      "editor": "select",
+      "enum": ["newest", "salary_desc", "company"],
+      "enumTitles": ["Newest first", "Highest salary first", "Company A-Z"],
+      "default": "newest"
+    },
+    "maxResults": {
+      "title": "Maximum jobs to return",
+      "type": "integer",
+      "description": "Maximum number of matched job postings to return and bill for.",
+      "default": 50,
+      "minimum": 1,
+      "maximum": 5000
+    },
+    "onlyNewSinceLastRun": {
+      "title": "Incremental mode: only new jobs since last run",
+      "type": "boolean",
+      "description": "Ideal for daily schedules & n8n/Make workflows. Remembers previously emitted job IDs in a Key-Value Store in your Apify account and returns only brand-new postings on future runs.",
+      "default": false
+    },
+    "stateName": {
+      "title": "Incremental state Key-Value Store name",
+      "type": "string",
+      "description": "Custom Key-Value Store name in your Apify account used to store seen job IDs when 'onlyNewSinceLastRun' is enabled.",
+      "editor": "textfield",
+      "default": "ats-jobs-seen-state"
+    },
+    "fetchDescriptions": {
+      "title": "Fetch full job descriptions (slower, capped at 100 jobs)",
+      "type": "boolean",
+      "description": "When enabled, fetches plain-text job descriptions directly from the employer ATS for up to 100 matched jobs. Leave off for millisecond search speed.",
+      "default": false
+    },
+    "directBoards": {
+      "title": "Optional: Live-crawl specific ATS career boards",
+      "type": "array",
+      "description": "Bypass the pre-built index and fetch live directly from specific Greenhouse, Ashby, or Lever boards. Accepts board URLs (e.g. 'https://boards.greenhouse.io/stripe', 'https://jobs.ashbyhq.com/linear') or 'ats:slug' pairs (e.g. 'greenhouse:stripe', 'ashby:openai', 'lever:palantir').",
+      "editor": "stringList",
+      "default": []
+    }
+  }
+}

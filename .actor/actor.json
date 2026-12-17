@@ -1,0 +1,19 @@
+{
+  "actorSpecification": 1,
+  "name": "ats-jobs-search-api",
+  "title": "ATS Jobs Search API — 10,000+ Greenhouse, Ashby & Lever Career Sites",
+  "description": "Search 300,000+ live jobs directly from 10,000+ employer career sites on Greenhouse, Ashby & Lever. Filter by keyword, remote, salary, seniority, location & new-since-last-run.",
+  "version": "1.0",
+  "buildTag": "latest",
+  "minMemoryMbytes": 256,
+  "maxMemoryMbytes": 1024,
+  "meta": {
+    "templateId": "js-start"
+  },
+  "input": "./input_schema.json",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  },
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile"
+}

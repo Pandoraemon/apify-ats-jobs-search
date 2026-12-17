@@ -1,0 +1,18 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "summary": {
+        "type": "string",
+        "title": "Run Summary",
+        "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
+      },
+      "dataset": {
+        "type": "string",
+        "title": "Matched Jobs Dataset",
+        "template": "{{links.apiDefaultDatasetUrl}}/items"
+      }
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "name": "Daily Fresh Tech & AI Jobs Alert (ATS Jobs Search API)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Every Morning 08:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/pandoraemon~ats-jobs-search-api/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"keywords\": [\"software engineer\", \"ai engineer\"],\n  \"excludeKeywords\": [\"intern\"],\n  \"remoteOnly\": true,\n  \"postedWithin\": \"24h\",\n  \"onlyNewSinceLastRun\": true,\n  \"stateName\": \"n8n-fresh-tech-jobs\",\n  \"maxResults\": 100\n}"
+      },
+      "id": "apify-ats-jobs",
+      "name": "Fetch New ATS Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [{ "value1": "={{$json.jobId}}", "operation": "isNotEmpty" }]
+        }
+      },
+      "id": "filter-non-empty",
+      "name": "Only When New Jobs Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Every Morning 08:00 UTC": {
+      "main": [[{ "node": "Fetch New ATS Jobs", "type": "main", "index": 0 }]]
+    },
+    "Fetch New ATS Jobs": {
+      "main": [[{ "node": "Only When New Jobs Found", "type": "main", "index": 0 }]]
+    }
+  }
+}
