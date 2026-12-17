@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { Actor, log } from 'apify';
 import { runIndexer } from './indexer.js';
-import { createHttpAgent, enrichDescriptions, fetchBoardJson, fetchGzipJsonUrl, fetchRaw } from './lib/fetcher.js';
+import { createHttpAgent, enrichDescriptions, fetchBoardJson, fetchRaw, streamIndexUrl } from './lib/fetcher.js';
 import { normalizeBoardJobs, parseDirectBoard } from './lib/normalizer.js';
-import { filterAndRankJobs, selectShardName } from './lib/search.js';
+import { createJobCollector, selectShardName } from './lib/search.js';
 
 function getShardUrl(shard) {
   if (shard === '24h' && process.env.INDEX_24H_URL) return process.env.INDEX_24H_URL;
@@ -37,55 +37,6 @@ async function runPublicSearch() {
     const directBoards = Array.isArray(input.directBoards) ? input.directBoards.map(parseDirectBoard).filter(Boolean) : [];
     const invalidDirectCount = Array.isArray(input.directBoards) ? input.directBoards.length - directBoards.length : 0;
 
-    let rawRecords = [];
-    let isCompact = true;
-    let mode = 'index';
-    let shardUsed = null;
-    let indexUpdatedAt = null;
-    let activeCompaniesCount = null;
-
-    if (directBoards.length > 0) {
-      mode = 'direct';
-      isCompact = false;
-      const dedup = [...new Map(directBoards.map((b) => [`${b.ats}:${b.slug}`, b])).values()].slice(0, 100);
-      log.info(`Direct live mode: crawling ${dedup.length} employer ATS board(s)...`);
-
-      let idx = 0;
-      async function worker() {
-        while (true) {
-          const i = idx++;
-          if (i >= dedup.length) break;
-          const b = dedup[i];
-          const r = await fetchBoardJson(b.ats, b.slug, { agent, maxRetries: 1 });
-          if (r.status === 200 && r.data) {
-            rawRecords.push(...normalizeBoardJobs(b.ats, b.slug, r.data));
-          }
-        }
-      }
-      await Promise.all(Array.from({ length: 4 }, () => worker()));
-      activeCompaniesCount = dedup.length;
-    } else {
-      shardUsed = selectShardName(input.postedWithin || '7d');
-      const shardUrl = getShardUrl(shardUsed);
-      if (!shardUrl) {
-        throw new Error('Search index URL is not configured on this Actor build. Please pass directBoards or contact the Actor developer.');
-      }
-
-      log.info(`Loading pre-indexed ATS shard "${shardUsed}"...`);
-      const [{ data }, metaRes] = await Promise.all([
-        fetchGzipJsonUrl(shardUrl, { agent }),
-        process.env.INDEX_META_URL ? fetchRaw(process.env.INDEX_META_URL, { agent, timeoutMs: 8000 }) : Promise.resolve(null),
-      ]);
-      rawRecords = Array.isArray(data) ? data : [];
-      if (metaRes?.status === 200 && metaRes.buffer) {
-        try {
-          const meta = JSON.parse(metaRes.buffer.toString('utf8'));
-          indexUpdatedAt = meta.updatedAt || null;
-          activeCompaniesCount = meta.activeCompaniesWithOpenJobs || null;
-        } catch {}
-      }
-    }
-
     // Optional incremental seen-IDs deduplication stored in the caller's own KV store
     let seenStore = null;
     let seenKey = null;
@@ -98,7 +49,61 @@ async function runPublicSearch() {
       seenSet = new Set(Array.isArray(prevIds) ? prevIds : []);
     }
 
-    const { totalMatched, items } = filterAndRankJobs(rawRecords, input, { isCompact, seenIds: seenSet });
+    let mode = 'index';
+    let shardUsed = null;
+    let indexUpdatedAt = null;
+    let activeCompaniesCount = null;
+    let scannedJobs = 0;
+    let collector;
+
+    if (directBoards.length > 0) {
+      mode = 'direct';
+      collector = createJobCollector(input, { isCompact: false, seenIds: seenSet });
+      const dedup = [...new Map(directBoards.map((b) => [`${b.ats}:${b.slug}`, b])).values()].slice(0, 100);
+      log.info(`Direct live mode: crawling ${dedup.length} employer ATS board(s)...`);
+
+      let idx = 0;
+      async function worker() {
+        while (true) {
+          const i = idx++;
+          if (i >= dedup.length) break;
+          const b = dedup[i];
+          const r = await fetchBoardJson(b.ats, b.slug, { agent, maxRetries: 1 });
+          if (r.status === 200 && r.data) {
+            const jobs = normalizeBoardJobs(b.ats, b.slug, r.data);
+            scannedJobs += jobs.length;
+            for (const j of jobs) collector.add(j);
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: 4 }, () => worker()));
+      activeCompaniesCount = dedup.length;
+    } else {
+      shardUsed = selectShardName(input.postedWithin || '7d');
+      const shardUrl = getShardUrl(shardUsed);
+      if (!shardUrl) {
+        throw new Error('Search index URL is not configured on this Actor build. Please pass directBoards or contact the Actor developer.');
+      }
+
+      collector = createJobCollector(input, { isCompact: true, seenIds: seenSet });
+      log.info(`Streaming pre-indexed ATS shard "${shardUsed}"...`);
+
+      const [streamStats, metaRes] = await Promise.all([
+        streamIndexUrl(shardUrl, (rec) => collector.add(rec), { agent }),
+        process.env.INDEX_META_URL ? fetchRaw(process.env.INDEX_META_URL, { agent, timeoutMs: 8000 }) : Promise.resolve(null),
+      ]);
+      scannedJobs = streamStats.scannedCount;
+
+      if (metaRes?.status === 200 && metaRes.buffer) {
+        try {
+          const meta = JSON.parse(metaRes.buffer.toString('utf8'));
+          indexUpdatedAt = meta.updatedAt || null;
+          activeCompaniesCount = meta.activeCompaniesWithOpenJobs || null;
+        } catch {}
+      }
+    }
+
+    const { totalMatched, items } = collector.finalize();
 
     // Respect Pay-Per-Event maxTotalChargeUsd before optional description fetching & pushing
     let toEmit = items;
@@ -112,7 +117,6 @@ async function runPublicSearch() {
       }
       if (typeof chargeResult?.chargedCount === 'number' && chargeResult.chargedCount >= 0) {
         chargedCount = chargeResult.chargedCount;
-        // On non-PPE local test runs, chargedCount may be 0 while chargeLimitReached is false -> emit all items
         if (chargeLimitReached && chargedCount < toEmit.length) {
           toEmit = toEmit.slice(0, chargedCount);
         }
@@ -141,7 +145,7 @@ async function runPublicSearch() {
       shardUsed,
       indexUpdatedAt,
       activeCompaniesIndexed: activeCompaniesCount,
-      scannedJobs: rawRecords.length,
+      scannedJobs,
       totalMatched,
       returnedJobs: toEmit.length,
       chargedCount,
@@ -149,6 +153,7 @@ async function runPublicSearch() {
       onlyNewSinceLastRun: Boolean(input.onlyNewSinceLastRun),
       invalidDirectBoardsSkipped: invalidDirectCount,
       durationMs: Date.now() - t0,
+      peakRssMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
       generatedAt: new Date().toISOString(),
     };
 

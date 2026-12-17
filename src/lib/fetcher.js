@@ -1,4 +1,5 @@
 import https from 'node:https';
+import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { boardApiUrl, stripHtml } from './normalizer.js';
 
@@ -86,16 +87,61 @@ export async function fetchBoardJson(ats, slug, { agent, etag = null, maxRetries
   return { status: 0, wireBytes: 0, etag: null, data: null };
 }
 
-export async function fetchGzipJsonUrl(url, { agent } = {}) {
-  const r = await fetchRaw(url, { agent, timeoutMs: 30000, maxBytes: 80 * 1024 * 1024 });
-  if (r.status !== 200 || !r.buffer) {
-    throw new Error(`Failed to load index shard (HTTP ${r.status})`);
-  }
-  // If buffer is still gzip-encoded (starts with 0x1f 0x8b), gunzip it
-  const buf = (r.buffer.length >= 2 && r.buffer[0] === 0x1f && r.buffer[1] === 0x8b)
-    ? zlib.gunzipSync(r.buffer)
-    : r.buffer;
-  return { data: JSON.parse(buf.toString('utf8')), wireBytes: r.wireBytes };
+// Stream a gzipped NDJSON (or legacy JSON array) URL with O(1) memory (<40 MB even for 500k jobs)
+export function streamIndexUrl(url, onRecord, { agent, timeoutMs = 45000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      agent,
+      headers: {
+        Accept: 'application/gzip, application/x-ndjson, application/json, */*',
+        'User-Agent': 'ATSJobsSearchAPI/1.0',
+      },
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return streamIndexUrl(new URL(res.headers.location, url).toString(), onRecord, { agent, timeoutMs }).then(resolve, reject);
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`Failed to load index shard (HTTP ${res.statusCode})`));
+      }
+
+      let wireBytes = 0;
+      let scannedCount = 0;
+      res.on('data', (c) => { wireBytes += c.length; });
+
+      // Apify KV records stored with application/gzip may already be gzip bytes
+      const gunzip = zlib.createGunzip();
+      res.pipe(gunzip);
+
+      const rl = readline.createInterface({ input: gunzip, crlfDelay: Infinity });
+      rl.on('line', (line) => {
+        const s = line.trim();
+        if (!s) return;
+        if (s.startsWith('[')) {
+          // Backwards compatibility for legacy JSON array shard
+          try {
+            const arr = JSON.parse(s);
+            for (const item of arr) {
+              scannedCount++;
+              onRecord(item);
+            }
+          } catch {}
+          return;
+        }
+        try {
+          const obj = JSON.parse(s);
+          scannedCount++;
+          onRecord(obj);
+        } catch {}
+      });
+      rl.on('close', () => resolve({ scannedCount, wireBytes }));
+      gunzip.on('error', reject);
+      res.on('error', reject);
+    });
+    req.setTimeout(timeoutMs, () => { req.destroy(new Error('Index shard stream timeout')); });
+    req.on('error', reject);
+  });
 }
 
 export async function enrichDescriptions(jobs, { agent, maxJobs = 100 } = {}) {

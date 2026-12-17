@@ -18,7 +18,8 @@ export function selectShardName(postedWithin) {
   return 'all';
 }
 
-export function filterAndRankJobs(records, input = {}, { isCompact = true, seenIds = null, now = new Date() } = {}) {
+// Streaming matcher + bounded collector so memory stays tiny even on broad queries
+export function createJobCollector(input = {}, { isCompact = true, seenIds = null, now = new Date() } = {}) {
   const keywords = cleanList(input.keywords).map((phrase) => phrase.split(/\s+/).filter(Boolean));
   const excludeKeywords = cleanList(input.excludeKeywords);
   const companies = cleanList(input.companies);
@@ -35,63 +36,85 @@ export function filterAndRankJobs(records, input = {}, { isCompact = true, seenI
   const sortBy = input.sortBy || 'newest';
   const maxResults = Math.min(5000, Math.max(1, Number(input.maxResults) || 50));
 
-  const matched = [];
-  for (const raw of records) {
+  const cmp = (a, b) => {
+    if (sortBy === 'salary_desc') {
+      return (b.salaryAnnualUsd || 0) - (a.salaryAnnualUsd || 0) || (b.postedAt || '').localeCompare(a.postedAt || '');
+    }
+    if (sortBy === 'company') {
+      return a.company.localeCompare(b.company) || (b.postedAt || '').localeCompare(a.postedAt || '');
+    }
+    return (b.postedAt || '').localeCompare(a.postedAt || '') || (b.salaryAnnualUsd || 0) - (a.salaryAnnualUsd || 0);
+  };
+
+  let totalMatched = 0;
+  let buffer = [];
+  const cap = Math.max(maxResults * 3, 2500);
+
+  function add(raw) {
     const job = isCompact ? fromCompact(raw) : raw;
 
-    if (seenIds && seenIds.has(job.jobId)) continue;
-    if (atsSet.size > 0 && !atsSet.has(job.ats)) continue;
-    if (remoteOnly && !job.isRemote) continue;
-    if (wpSet.size > 0 && !wpSet.has(job.workplaceType)) continue;
-    if (senSet.size > 0 && !senSet.has(job.seniority)) continue;
+    if (seenIds && seenIds.has(job.jobId)) return;
+    if (atsSet.size > 0 && !atsSet.has(job.ats)) return;
+    if (remoteOnly && !job.isRemote) return;
+    if (wpSet.size > 0 && !wpSet.has(job.workplaceType)) return;
+    if (senSet.size > 0 && !senSet.has(job.seniority)) return;
 
     if (cutoff) {
       const effectiveDate = job.postedAt || job.firstSeenAt || '';
-      if (!effectiveDate || effectiveDate < cutoff) continue;
+      if (!effectiveDate || effectiveDate < cutoff) return;
     }
 
-    if (onlyWithSalary && job.salaryMin == null && job.salaryMax == null) continue;
+    if (onlyWithSalary && job.salaryMin == null && job.salaryMax == null) return;
     if (minSalaryUsd != null) {
-      if (job.salaryAnnualUsd == null || job.salaryAnnualUsd < minSalaryUsd) continue;
+      if (job.salaryAnnualUsd == null || job.salaryAnnualUsd < minSalaryUsd) return;
     }
 
     if (companies.length > 0) {
       const coText = `${job.company} ${job.companySlug}`.toLowerCase();
-      if (!companies.some((c) => coText.includes(c))) continue;
+      if (!companies.some((c) => coText.includes(c))) return;
     }
 
     if (locations.length > 0) {
       const locText = `${job.location || ''} ${job.workplaceType || ''}`.toLowerCase();
-      if (!locations.some((l) => locText.includes(l))) continue;
+      if (!locations.some((l) => locText.includes(l))) return;
     }
 
     if (departments.length > 0) {
       const depText = `${job.department || ''} ${job.title}`.toLowerCase();
-      if (!departments.some((d) => depText.includes(d))) continue;
+      if (!departments.some((d) => depText.includes(d))) return;
     }
 
     const titleLower = job.title.toLowerCase();
-    if (excludeKeywords.length > 0 && excludeKeywords.some((ex) => titleLower.includes(ex))) continue;
+    if (excludeKeywords.length > 0 && excludeKeywords.some((ex) => titleLower.includes(ex))) return;
 
     if (keywords.length > 0) {
       const searchText = `${titleLower} ${(job.department || '').toLowerCase()} ${job.company.toLowerCase()}`;
       const hit = keywords.some((words) => words.every((w) => searchText.includes(w)));
-      if (!hit) continue;
+      if (!hit) return;
     }
 
-    matched.push(job);
+    totalMatched++;
+    buffer.push(job);
+    // Periodically compact buffer so broad unfiltered queries never blow memory
+    if (buffer.length >= cap) {
+      buffer.sort(cmp);
+      buffer = buffer.slice(0, maxResults);
+    }
   }
 
-  if (sortBy === 'salary_desc') {
-    matched.sort((a, b) => (b.salaryAnnualUsd || 0) - (a.salaryAnnualUsd || 0) || (b.postedAt || '').localeCompare(a.postedAt || ''));
-  } else if (sortBy === 'company') {
-    matched.sort((a, b) => a.company.localeCompare(b.company) || (b.postedAt || '').localeCompare(a.postedAt || ''));
-  } else {
-    matched.sort((a, b) => (b.postedAt || '').localeCompare(a.postedAt || '') || (b.salaryAnnualUsd || 0) - (a.salaryAnnualUsd || 0));
+  function finalize() {
+    buffer.sort(cmp);
+    return {
+      totalMatched,
+      items: buffer.slice(0, maxResults),
+    };
   }
 
-  return {
-    totalMatched: matched.length,
-    items: matched.slice(0, maxResults),
-  };
+  return { add, finalize };
+}
+
+export function filterAndRankJobs(records, input = {}, opts = {}) {
+  const collector = createJobCollector(input, opts);
+  for (const r of records) collector.add(r);
+  return collector.finalize();
 }
