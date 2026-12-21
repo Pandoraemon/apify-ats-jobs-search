@@ -213,13 +213,11 @@ export async function runIndexer() {
   }
 
   try {
-    log.info(`Starting streaming daily ATS index refresh into KV store "${storeName}"...`);
-    // Run all 3 providers in parallel with streaming disk output -> fast wall time + tiny RAM!
-    const [stGh, stAsh, stLev] = await Promise.all([
-      crawlProvider('greenhouse', boardsData.greenhouse, { concurrency: 3, baseDelayMs: 220 }),
-      crawlProvider('ashby', boardsData.ashby, { concurrency: 3, baseDelayMs: 200 }),
-      crawlProvider('lever', boardsData.lever, { concurrency: 4, baseDelayMs: 70 }),
-    ]);
+    log.info(`Starting streaming daily ATS index refresh into KV store "${storeName}" (sequential providers for low peak RAM)...`);
+    // Run providers sequentially so only one provider's ETag board cache is in memory at a time (<180 MB RSS at 512 MB)
+    const stGh = await crawlProvider('greenhouse', boardsData.greenhouse, { concurrency: 3, baseDelayMs: 220 });
+    const stAsh = await crawlProvider('ashby', boardsData.ashby, { concurrency: 3, baseDelayMs: 200 });
+    const stLev = await crawlProvider('lever', boardsData.lever, { concurrency: 4, baseDelayMs: 70 });
 
     await Promise.all([
       new Promise((res) => allStream.end(res)),
